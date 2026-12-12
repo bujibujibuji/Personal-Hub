@@ -25,3 +25,23 @@ export function plainExcerpt(content) {
       .trim() || '暂无正文'
   )
 }
+
+// 按编写方式生成列表摘要：Markdown 剥离语法，富文本备忘录剥离 HTML 标签。
+// 编辑器产出的实体（&nbsp; 等）需要还原成可读字符。
+export function noteExcerpt(content, contentType) {
+  if (contentType !== 'richtext') return plainExcerpt(content)
+  return (
+    (content || '')
+      .replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<img[^>]*>/gi, ' 图片 ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;?/gi, ' ')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, '\'')
+      .replace(/&amp;/gi, '&')
+      .replace(/\s+/g, ' ')
+      .trim() || '暂无正文'
+  )
+}

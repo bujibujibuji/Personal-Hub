@@ -87,6 +87,7 @@ GHCR_OWNER=bujibujibuji           # 你的 GitHub 用户名
 DB_PASSWORD=一个长随机密码
 MYSQL_ROOT_PASSWORD=另一个长随机密码
 PERSONAL_HUB_ADMIN_PASSWORD=你的登录密码（至少 8 位，建议 16 位以上）
+PERSONAL_HUB_REMEMBER_ME_KEY=再换一个长随机密码   # App 免登录 Cookie 的签名密钥
 ```
 
 启动（首次需手动 pull，之后交给 watchtower）：
@@ -187,5 +188,5 @@ docker run --rm -v personal-hub_uploads_data:/data -v "$PWD":/backup alpine \
 - **`docker compose pull` 拉不动 / 超时**：内地服务器访问 ghcr.io 偶尔较慢。重试几次通常可以；持续不通时可先在服务器本地构建救急：`docker compose build backend web && docker compose up -d`（compose 保留了 build 通道），等网络恢复后 watchtower 会自动追平。
 - **仓库是私有时 clone 失败**：用一个只读 PAT（Fine-grained，仅勾选该仓库 Contents: Read）或 SSH deploy key。
 - **IP:8081 打不开**：检查安全组是否放行该端口、`docker compose ps` 容器是否都在运行、`docker compose logs web` 看报错。
-- **修改密码后 App 登不上**：`.env` 改了 `PERSONAL_HUB_ADMIN_PASSWORD` 只影响首次创建的管理员，不会改已存在账号；该变量只在数据库无用户时生效。
+- **修改密码后 App 登不上**：账号以 `.env` 为准，但 `docker compose restart` **不会重新读取 `.env`**——改完 `PERSONAL_HUB_ADMIN_PASSWORD` 后要执行 `docker compose up -d backend` 重建容器，启动时日志出现 "password aligned" 即同步成功。另注意 `.env` 里的值两侧不要加引号或空格（会被当成密码的一部分）。
 - **服务器磁盘紧张**：watchtower 已带 `--cleanup` 自动清理旧镜像；也可 `docker system prune` 手动清理。

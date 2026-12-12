@@ -4,14 +4,14 @@ import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
 import { listNotes } from '../../api/notes'
 import { logout } from '../../api/auth'
 import { session, sessionReady, requireAuth } from '../../store/session'
-import { plainExcerpt } from '../../utils/markdown'
+import { noteExcerpt } from '../../utils/markdown'
 import { formatDate, formatFullDate } from '../../utils/format'
 
 const sections = [
   { id: 'notes', icon: '▤', label: '笔记', description: '把想法、知识与灵感慢慢收集起来。', ready: true },
-  { id: 'diary', icon: '◫', label: '日记', description: '给每一天留下一点记忆。', ready: true },
+  { id: 'plan', icon: '☑', label: '计划', description: '把想做的事拆开，一步步做完。', ready: true },
   { id: 'outfits', icon: '◇', label: '穿搭', description: '记录喜欢的衣服与搭配。', ready: false },
-  { id: 'files', icon: '▧', label: '文件', description: '让重要资料有一个固定的位置。', ready: false },
+  { id: 'files', icon: '▧', label: '文件', description: 'PDF、PPT、Word 资料的固定据点。', ready: true },
 ]
 
 const recentNotes = ref([])
@@ -59,8 +59,12 @@ function openSection(item) {
     uni.switchTab({ url: '/pages/notes/notes' })
     return
   }
-  if (item.id === 'diary') {
-    uni.switchTab({ url: '/pages/diary/diaries' })
+  if (item.id === 'plan') {
+    uni.switchTab({ url: '/pages/plan/plans' })
+    return
+  }
+  if (item.id === 'files') {
+    uni.navigateTo({ url: '/pages/files/files' })
     return
   }
   uni.navigateTo({
@@ -70,6 +74,11 @@ function openSection(item) {
 
 function openNote(note) {
   uni.navigateTo({ url: `/pages/note/note?id=${note.id}` })
+}
+
+// 右上角的“日常”入口：类似朋友圈的私人动态流。
+function goMoments() {
+  uni.navigateTo({ url: '/pages/moments/moments' })
 }
 
 async function signOut() {
@@ -85,6 +94,10 @@ async function signOut() {
 <template>
   <view class="home-page">
     <view class="welcome card">
+      <view class="moments-entry" @click="goMoments">
+        <text class="moments-entry-icon">◉</text>
+        <text class="moments-entry-label">日常</text>
+      </view>
       <text class="eyebrow">WELCOME HOME</text>
       <text class="welcome-title">{{ greeting }}，{{ session.user || '朋友' }}</text>
       <text class="welcome-hint">把每一天的想法、发现和喜欢的事物，安放在这里。</text>
@@ -119,7 +132,7 @@ async function signOut() {
     <view v-else class="recent-list">
       <view v-for="note in recentNotes" :key="note.id" class="recent-note card" @click="openNote(note)">
         <text class="recent-note-title">{{ note.title }}</text>
-        <text class="recent-note-excerpt">{{ plainExcerpt(note.content) }}</text>
+        <text class="recent-note-excerpt">{{ noteExcerpt(note.content, note.contentType) }}</text>
         <text class="recent-note-date">更新于 {{ formatDate(note.updatedAt) }}</text>
       </view>
     </view>
@@ -150,10 +163,31 @@ async function signOut() {
 }
 
 .welcome {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 14rpx;
   background: linear-gradient(150deg, #eef6ef 0%, #ffffff 60%);
+}
+
+.moments-entry {
+  position: absolute;
+  top: 28rpx;
+  right: 28rpx;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 10rpx 24rpx;
+  border-radius: 999rpx;
+  background: #eaf3ed;
+  border: 1px solid #cfe3d6;
+  color: #24604e;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.moments-entry-icon {
+  font-size: 22rpx;
 }
 
 .welcome-title {

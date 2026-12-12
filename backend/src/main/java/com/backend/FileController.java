@@ -7,10 +7,25 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import org.apache.poi.hslf.usermodel.HSLFSlide;
+import org.apache.poi.hslf.usermodel.HSLFSlideShow;
+import org.apache.poi.hslf.usermodel.HSLFTextParagraph;
 import org.apache.poi.hwpf.HWPFDocument;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFGroupShape;
+import org.apache.poi.xslf.usermodel.XSLFShape;
+import org.apache.poi.xslf.usermodel.XSLFSlide;
+import org.apache.poi.xslf.usermodel.XSLFTable;
+import org.apache.poi.xslf.usermodel.XSLFTableCell;
+import org.apache.poi.xslf.usermodel.XSLFTableRow;
+import org.apache.poi.xslf.usermodel.XSLFTextParagraph;
+import org.apache.poi.xslf.usermodel.XSLFTextShape;
 import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
@@ -28,6 +43,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -100,6 +116,27 @@ public class FileController {
         );
     }
 
+    /** 文件模式：文件库列表，按上传时间倒序（笔记附件同表，也会一并展示）。 */
+    @GetMapping
+    public List<FileSummary> list() {
+        return repository.findAllByOrderByCreatedAtDesc().stream()
+                .map(this::toSummary)
+                .toList();
+    }
+
+    /** 文件模式：删除文件。若笔记里引用过该附件，链接会失效，由前端弹窗提示。 */
+    @DeleteMapping("/{id}")
+    public void delete(@PathVariable Long id) {
+        Attachment attachment = findAttachment(id);
+        repository.delete(attachment);
+        try {
+            Path path = fileDirectory.resolve(attachment.getStoredName()).normalize();
+            if (path.startsWith(fileDirectory)) Files.deleteIfExists(path);
+        } catch (IOException exception) {
+            // 数据库记录已删除，磁盘残留不影响业务，忽略即可。
+        }
+    }
+
     @GetMapping("/{id}/download")
     public ResponseEntity<Resource> download(@PathVariable Long id) {
         Attachment attachment = repository.findById(id)
@@ -137,7 +174,7 @@ public class FileController {
         );
     }
 
-    /** 附件在线预览：md/txt 返回纯文本，doc/docx 转成 HTML，其他格式由前端引导下载打开。 */
+    /** 附件在线预览：md/txt 返回纯文本，doc/ppt 转 HTML，pdf 由前端内嵌或系统应用打开，其他格式引导下载打开。 */
     @GetMapping("/{id}/preview")
     public PreviewResponse preview(@PathVariable Long id) {
         Attachment attachment = findAttachment(id);
@@ -147,7 +184,9 @@ public class FileController {
         }
 
         String name = attachment.getOriginalName().toLowerCase(Locale.ROOT);
-        return new PreviewResponse(previewTypeOf(name), renderPreview(name, path, attachment.getSize()));
+        String type = previewTypeOf(name);
+        // pdf 不在服务端解析：前端 H5 内嵌浏览器自带查看器，App 端调起系统应用打开。
+        return new PreviewResponse(type, "pdf".equals(type) ? "" : renderPreview(name, path, attachment.getSize()));
     }
 
     private Attachment findAttachment(Long id) {
@@ -155,11 +194,30 @@ public class FileController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "文件不存在"));
     }
 
+    private FileSummary toSummary(Attachment attachment) {
+        return new FileSummary(
+                attachment.getId(),
+                attachment.getOriginalName(),
+                attachment.getContentType(),
+                attachment.getSize(),
+                attachment.getCreatedAt(),
+                "/api/files/" + attachment.getId() + "/download"
+        );
+    }
+
+    /** 一页幻灯片提取出的内容：标题占位符单独留出，便于加粗展示。 */
+    private static class SlideContent {
+        private String title;
+        private final List<String> paragraphs = new ArrayList<>();
+        private final List<List<List<String>>> tables = new ArrayList<>();
+    }
+
     private String previewTypeOf(String lowercaseName) {
         if (lowercaseName.endsWith(".md") || lowercaseName.endsWith(".markdown")) return "markdown";
         if (lowercaseName.endsWith(".txt")) return "text";
-        if (lowercaseName.endsWith(".docx")) return "html";
-        if (lowercaseName.endsWith(".doc")) return "html";
+        if (lowercaseName.endsWith(".pdf")) return "pdf";
+        if (lowercaseName.endsWith(".docx") || lowercaseName.endsWith(".doc")
+                || lowercaseName.endsWith(".pptx") || lowercaseName.endsWith(".ppt")) return "html";
         return "unsupported";
     }
 
@@ -178,9 +236,10 @@ public class FileController {
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "文档超过 20MB，暂不支持在线预览，请下载查看");
         }
         try (InputStream input = Files.newInputStream(path)) {
-            return lowercaseName.endsWith(".docx")
-                    ? docxToHtml(input)
-                    : legacyDocToHtml(input);
+            if (lowercaseName.endsWith(".docx")) return docxToHtml(input);
+            if (lowercaseName.endsWith(".doc")) return legacyDocToHtml(input);
+            if (lowercaseName.endsWith(".pptx")) return pptxToHtml(input);
+            return legacyPptToHtml(input);
         } catch (IOException | RuntimeException exception) {
             // 加密或损坏的文档会在这里抛出，引导用户下载后用本机软件打开。
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "该文档暂不支持在线预览，请下载后查看", exception);
@@ -203,7 +262,7 @@ public class FileController {
                     appendParagraph(html, paragraph);
                 } else if (element instanceof XWPFTable table) {
                     flushList(html, listItems);
-                    appendTable(html, table);
+                    appendTable(html, xwpfTableRows(table));
                 }
             }
         }
@@ -277,21 +336,116 @@ public class FileController {
         if (bold) text.append("</b>");
     }
 
-    private void appendTable(StringBuilder html, XWPFTable table) {
+    private void appendTable(StringBuilder html, List<List<String>> rows) {
         html.append("<table>");
-        for (XWPFTableRow row : table.getRows()) {
+        for (List<String> row : rows) {
             html.append("<tr>");
-            for (XWPFTableCell cell : row.getTableCells()) {
-                html.append("<td>");
-                for (int i = 0; i < cell.getParagraphs().size(); i++) {
-                    if (i > 0) html.append("<br>");
-                    html.append(escapeHtml(cell.getParagraphs().get(i).getText()));
-                }
-                html.append("</td>");
+            for (String cell : row) {
+                html.append("<td>").append(escapeHtml(cell).replace("\n", "<br>")).append("</td>");
             }
             html.append("</tr>");
         }
         html.append("</table>");
+    }
+
+    /** 把 docx 表格压成纯文本矩阵，与 pptx 表格共用同一套渲染。 */
+    private List<List<String>> xwpfTableRows(XWPFTable table) {
+        List<List<String>> rows = new ArrayList<>();
+        for (XWPFTableRow tableRow : table.getRows()) {
+            List<String> cells = new ArrayList<>();
+            for (XWPFTableCell cell : tableRow.getTableCells()) {
+                StringBuilder text = new StringBuilder();
+                for (int i = 0; i < cell.getParagraphs().size(); i++) {
+                    if (i > 0) text.append('\n');
+                    text.append(cell.getParagraphs().get(i).getText());
+                }
+                cells.add(text.toString());
+            }
+            rows.add(cells);
+        }
+        return rows;
+    }
+
+    /** .pptx 转 HTML：按页提取标题占位符、正文文本与表格；配色、图片和动画不保留。 */
+    private String pptxToHtml(InputStream input) throws IOException {
+        StringBuilder html = new StringBuilder();
+        try (XMLSlideShow presentation = new XMLSlideShow(input)) {
+            List<XSLFSlide> slides = presentation.getSlides();
+            for (int index = 0; index < slides.size(); index++) {
+                if (index > 0) html.append("<hr>");
+                html.append("<h3>第 ").append(index + 1).append(" 页</h3>");
+                appendSlideContent(html, collectSlideContent(slides.get(index).getShapes(), new SlideContent()));
+            }
+        }
+        return html.toString();
+    }
+
+    /** 递归收集一页幻灯片中的文本与表格（组合形状里的内容也要翻出来）。 */
+    private SlideContent collectSlideContent(List<XSLFShape> shapes, SlideContent content) {
+        for (XSLFShape shape : shapes) {
+            if (shape instanceof XSLFGroupShape group) {
+                collectSlideContent(group.getShapes(), content);
+            } else if (shape instanceof XSLFTable table) {
+                content.tables.add(tableRows(table));
+            } else if (shape instanceof XSLFTextShape textShape) {
+                org.apache.poi.sl.usermodel.Placeholder placeholder = textShape.getTextType();
+                boolean isTitle = placeholder == org.apache.poi.sl.usermodel.Placeholder.TITLE
+                        || placeholder == org.apache.poi.sl.usermodel.Placeholder.CENTERED_TITLE;
+                for (XSLFTextParagraph paragraph : textShape.getTextParagraphs()) {
+                    String text = paragraph.getText();
+                    if (text == null || text.isBlank()) continue;
+                    String trimmed = text.trim();
+                    // 标题占位符的第一段作为页标题，其余按正文顺序输出。
+                    if (isTitle && content.title == null) content.title = trimmed;
+                    else content.paragraphs.add(trimmed);
+                }
+            }
+        }
+        return content;
+    }
+
+    private void appendSlideContent(StringBuilder html, SlideContent content) {
+        if (content.title != null) html.append("<p><b>").append(escapeHtml(content.title)).append("</b></p>");
+        for (String paragraph : content.paragraphs) {
+            html.append("<p>").append(escapeHtml(paragraph)).append("</p>");
+        }
+        for (List<List<String>> rows : content.tables) {
+            appendTable(html, rows);
+        }
+    }
+
+    private List<List<String>> tableRows(XSLFTable table) {
+        List<List<String>> rows = new ArrayList<>();
+        for (XSLFTableRow tableRow : table.getRows()) {
+            List<String> cells = new ArrayList<>();
+            for (XSLFTableCell cell : tableRow.getCells()) {
+                cells.add(Optional.ofNullable(cell.getText()).orElse(""));
+            }
+            rows.add(cells);
+        }
+        return rows;
+    }
+
+    /** 老格式 .ppt（HSLF）提取纯文本，按页分段；格式信息会丢失。 */
+    private String legacyPptToHtml(InputStream input) throws IOException {
+        StringBuilder html = new StringBuilder();
+        try (HSLFSlideShow presentation = new HSLFSlideShow(input)) {
+            List<HSLFSlide> slides = presentation.getSlides();
+            for (int index = 0; index < slides.size(); index++) {
+                if (index > 0) html.append("<hr>");
+                html.append("<h3>第 ").append(index + 1).append(" 页</h3>");
+                for (List<HSLFTextParagraph> group : slides.get(index).getTextParagraphs()) {
+                    String text = HSLFTextParagraph.getRawText(group);
+                    if (text == null) continue;
+                    for (String line : text.split("\n")) {
+                        String trimmed = line.trim();
+                        if (trimmed.isEmpty()) continue;
+                        html.append("<p>").append(escapeHtml(trimmed)).append("</p>");
+                    }
+                }
+            }
+        }
+        return html.toString();
     }
 
     /** 老格式 .doc（HWPF）提取纯文本，按段落包成 HTML；格式信息会丢失。 */
@@ -338,6 +492,8 @@ public class FileController {
     }
 
     public record FileUploadResponse(Long id, String originalName, long size, String downloadUrl) {}
+
+    public record FileSummary(Long id, String originalName, String contentType, long size, LocalDateTime createdAt, String downloadUrl) {}
 
     public record PreviewResponse(String type, String content) {}
 }

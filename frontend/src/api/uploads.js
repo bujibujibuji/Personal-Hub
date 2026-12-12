@@ -43,6 +43,11 @@ export function uploadAttachment(filePath) {
   return uploadAndParse('/api/files', filePath, 'file', '附件上传失败，请稍后重试。')
 }
 
+// 日常（朋友圈）的短视频/实况小视频上传，返回 { url, originalName, size }。
+export function uploadMomentMedia(filePath) {
+  return uploadAndParse('/api/moments/media', filePath, 'file', '视频上传失败，请稍后重试。')
+}
+
 // 附件元信息（文件名、大小、下载地址）。
 export function getAttachment(id) {
   return apiJson(`/api/files/${id}`)
@@ -69,6 +74,7 @@ export function downloadAndOpen(path) {
           uni.openDocument({
             filePath: response.tempFilePath,
             showMenu: true,
+            success: () => resolve(response.tempFilePath),
             fail: () => reject(new Error('当前设备无法预览该文件。')),
           })
         },
@@ -80,4 +86,20 @@ export function downloadAndOpen(path) {
       reject(cause)
     }
   })
+}
+
+// 保存/打开文件：H5 用浏览器下载（会话 Cookie 自动携带），其余平台走系统预览。
+export function saveFile(path, name) {
+  // #ifdef H5
+  const anchor = document.createElement('a')
+  anchor.href = absoluteUrl(path)
+  anchor.download = name || ''
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  return Promise.resolve()
+  // #endif
+  // #ifndef H5
+  return downloadAndOpen(path)
+  // #endif
 }

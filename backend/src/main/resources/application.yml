@@ -25,6 +25,16 @@ spring:
 personal-hub:
   upload-dir: ${PERSONAL_HUB_UPLOAD_DIR:../uploads}
   file-dir: ${PERSONAL_HUB_FILE_DIR:../uploads/files}
+  media-dir: ${PERSONAL_HUB_MEDIA_DIR:../uploads/media}
   admin:
     username: ${PERSONAL_HUB_ADMIN_USERNAME:admin}
     password: ${PERSONAL_HUB_ADMIN_PASSWORD:}
+  ai:
+    # AI 拆解计划：OpenAI 兼容接口，默认智谱 BigModel。不配 Key 时前端调用会收到未启用提示。
+    api-key: ${PERSONAL_HUB_AI_API_KEY:}
+    base-url: ${PERSONAL_HUB_AI_BASE_URL:https://open.bigmodel.cn/api/paas/v4}
+    model: ${PERSONAL_HUB_AI_MODEL:glm-4-flash}
+  remember-me:
+    # 免登录 Cookie 的签名密钥与有效天数；公网部署时建议通过环境变量换成一个随机长字符串。
+    key: ${PERSONAL_HUB_REMEMBER_ME_KEY:personal-hub-remember-me}
+    days: ${PERSONAL_HUB_REMEMBER_ME_DAYS:30}

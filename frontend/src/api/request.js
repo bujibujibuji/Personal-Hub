@@ -96,7 +96,7 @@ export async function fetchCsrf(force = false) {
 }
 
 // ---------- 底层请求 ----------
-function rawRequest(path, { method = 'GET', data, header = {}, timeout = 20000 } = {}) {
+function rawRequest(path, { method = 'GET', data, header = {}, timeout = 20000, responseType } = {}) {
   const finalHeader = { ...header }
   const cookie = cookieHeader()
   if (!IS_H5 && cookie) finalHeader.Cookie = cookie
@@ -107,6 +107,8 @@ function rawRequest(path, { method = 'GET', data, header = {}, timeout = 20000 }
       data,
       header: finalHeader,
       timeout,
+      // responseType 用于下载二进制（如 PDF 内嵌预览）；H5 端支持 'arraybuffer'。
+      responseType,
       success: (response) => {
         captureCookies(response.headers)
         resolve(response)
@@ -160,7 +162,7 @@ export class UnauthorizedError extends Error {
 }
 
 // ---------- 业务请求 ----------
-export async function apiRequest(path, { method = 'GET', data, header = {} } = {}) {
+export async function apiRequest(path, { method = 'GET', data, header = {}, timeout = 20000 } = {}) {
   const upper = String(method).toUpperCase()
   const needsCsrf = !['GET', 'HEAD', 'OPTIONS'].includes(upper)
   const send = async (forceToken) => {
@@ -169,7 +171,7 @@ export async function apiRequest(path, { method = 'GET', data, header = {} } = {
       const token = await fetchCsrf(forceToken)
       finalHeader[token.headerName] = token.token
     }
-    return rawRequest(path, { method: upper, data, header: finalHeader })
+    return rawRequest(path, { method: upper, data, header: finalHeader, timeout })
   }
 
   let response = await send(false)

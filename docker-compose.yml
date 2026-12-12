@@ -34,8 +34,11 @@ services:
       PERSONAL_HUB_DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       PERSONAL_HUB_ADMIN_USERNAME: ${PERSONAL_HUB_ADMIN_USERNAME:-admin}
       PERSONAL_HUB_ADMIN_PASSWORD: ${PERSONAL_HUB_ADMIN_PASSWORD:?Set PERSONAL_HUB_ADMIN_PASSWORD in .env}
+      # App 免登录（remember-me）Cookie 的签名密钥；公网部署务必在 .env 里改成随机长字符串。
+      PERSONAL_HUB_REMEMBER_ME_KEY: ${PERSONAL_HUB_REMEMBER_ME_KEY:-personal-hub-remember-me}
       PERSONAL_HUB_UPLOAD_DIR: /app/uploads/images
       PERSONAL_HUB_FILE_DIR: /app/uploads/files
+      PERSONAL_HUB_MEDIA_DIR: /app/uploads/media
     volumes:
       - uploads_data:/app/uploads
     depends_on:

@@ -23,29 +23,67 @@
       }
     },
     {
+      "path": "pages/notes/book",
+      "style": {
+        "navigationBarTitleText": "笔记本",
+        "enablePullDownRefresh": true,
+        "backgroundTextStyle": "dark"
+      }
+    },
+    {
       "path": "pages/note/note",
       "style": {
         "navigationBarTitleText": "笔记详情"
       }
     },
     {
-      "path": "pages/diary/diaries",
+      "path": "pages/plan/plans",
       "style": {
-        "navigationBarTitleText": "日记",
+        "navigationBarTitleText": "计划",
         "enablePullDownRefresh": true,
         "backgroundTextStyle": "dark"
       }
     },
     {
-      "path": "pages/diary/diary",
+      "path": "pages/plan/book",
       "style": {
-        "navigationBarTitleText": "日记详情"
+        "navigationBarTitleText": "计划本",
+        "enablePullDownRefresh": true,
+        "backgroundTextStyle": "dark"
+      }
+    },
+    {
+      "path": "pages/plan/plan",
+      "style": {
+        "navigationBarTitleText": "计划详情"
       }
     },
     {
       "path": "pages/preview/preview",
       "style": {
         "navigationBarTitleText": "附件预览"
+      }
+    },
+    {
+      "path": "pages/files/files",
+      "style": {
+        "navigationBarTitleText": "文件",
+        "enablePullDownRefresh": true,
+        "backgroundTextStyle": "dark"
+      }
+    },
+    {
+      "path": "pages/moments/moments",
+      "style": {
+        "navigationBarTitleText": "日常",
+        "enablePullDownRefresh": true,
+        "backgroundTextStyle": "dark"
+      }
+    },
+    {
+      "path": "pages/moment/moment",
+      "style": {
+        "navigationBarTitleText": "记录日常"
       }
     },
     {
@@ -80,10 +118,10 @@
         "selectedIconPath": "static/tab/notes-active.png"
       },
       {
-        "pagePath": "pages/diary/diaries",
-        "text": "日记",
-        "iconPath": "static/tab/diary.png",
-        "selectedIconPath": "static/tab/diary-active.png"
+        "pagePath": "pages/plan/plans",
+        "text": "计划",
+        "iconPath": "static/tab/plan.png",
+        "selectedIconPath": "static/tab/plan-active.png"
       }
     ]
   }

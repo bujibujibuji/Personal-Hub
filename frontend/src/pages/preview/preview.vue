@@ -1,15 +1,17 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onUnload } from '@dcloudio/uni-app'
 import mpHtml from 'mp-html/dist/uni-app/components/mp-html/mp-html.vue'
-import { getAttachment, getAttachmentPreview, downloadAndOpen } from '../../api/uploads'
-import { absoluteUrl, getServerBase } from '../../api/request'
+import { getAttachment, getAttachmentPreview, downloadAndOpen, saveFile } from '../../api/uploads'
+import { absoluteUrl, getServerBase, rawRequest, IS_H5, handleUnauthorized, UnauthorizedError } from '../../api/request'
 import { renderMarkdown } from '../../utils/markdown'
 
 const attachmentId = ref(null)
 const attachment = ref(null)
-const previewType = ref('') // markdown / html / text / unsupported / download-only（含加载失败）
+// previewType：markdown / html / text / pdf / unsupported / download-only（含加载失败）
+const previewType = ref('')
 const content = ref('')
+const pdfUrl = ref('')
 const loading = ref(false)
 const error = ref('')
 const serverBase = getServerBase()
@@ -41,6 +43,14 @@ onLoad((query) => {
   if (attachmentId.value) load()
 })
 
+onUnload(() => {
+  // 释放内嵌 PDF 的 Blob 内存。
+  if (pdfUrl.value) {
+    URL.revokeObjectURL(pdfUrl.value)
+    pdfUrl.value = ''
+  }
+})
+
 async function load() {
   loading.value = true
   error.value = ''
@@ -51,7 +61,14 @@ async function load() {
     const preview = await getAttachmentPreview(attachmentId.value)
     previewType.value = preview.type
     content.value = preview.content || ''
-    if (preview.type === 'unsupported') {
+    if (preview.type === 'pdf') {
+      if (IS_H5) {
+        await loadPdfInline()
+      } else {
+        // App 端调起系统应用（WPS / 系统 PDF 查看器）打开完整版式。
+        openSystemPreview()
+      }
+    } else if (preview.type === 'unsupported') {
       error.value = '该文件类型暂不支持在线预览，可下载后打开。'
     }
   } catch (cause) {
@@ -63,9 +80,40 @@ async function load() {
   }
 }
 
+// ---------- PDF 预览 ----------
+// H5：带会话下载二进制并转 Blob，交给浏览器自带的 PDF 查看器内嵌展示。
+async function loadPdfInline() {
+  try {
+    const response = await rawRequest(attachment.value.downloadUrl, { responseType: 'arraybuffer' })
+    if (response.statusCode === 401) {
+      handleUnauthorized()
+      throw new UnauthorizedError()
+    }
+    if (response.statusCode !== 200) throw new Error('文件下载失败，请稍后重试。')
+    const blob = new Blob([response.data], { type: 'application/pdf' })
+    pdfUrl.value = URL.createObjectURL(blob)
+  } catch (cause) {
+    previewType.value = 'download-only'
+    error.value = cause.message
+  }
+}
+
+// App：下载后调用系统预览打开；失败时保留“打开预览”按钮供重试。
+const systemOpened = ref(false)
+
+function openSystemPreview() {
+  systemOpened.value = false
+  downloadAndOpen(attachment.value.downloadUrl)
+    .then(() => { systemOpened.value = true })
+    .catch((cause) => {
+      previewType.value = 'download-only'
+      error.value = cause.message
+    })
+}
+
 function download() {
   if (!attachment.value) return
-  downloadAndOpen(attachment.value.downloadUrl).catch((cause) => {
+  saveFile(attachment.value.downloadUrl, attachment.value.originalName).catch((cause) => {
     uni.showToast({ title: cause.message, icon: 'none' })
   })
 }
@@ -107,12 +155,25 @@ function onLinkTap(event) {
       <view class="preview-body">
         <mp-html :content="renderedContent" :domain="serverBase" :tag-style="markdownTagStyle" @linktap="onLinkTap" />
       </view>
-      <text v-if="previewType === 'html'" class="preview-hint">Word 文档以简化排版预览，图片与复杂格式请下载后查看</text>
+      <text v-if="previewType === 'html'" class="preview-hint">文档以简化排版预览，图片与复杂格式请下载后查看</text>
     </view>
 
     <view v-else-if="previewType === 'text'" class="preview-card">
       <text class="preview-name">{{ attachment?.originalName }}</text>
       <view class="preview-body"><text class="preview-text">{{ content }}</text></view>
+    </view>
+
+    <!-- PDF：H5 用浏览器自带查看器内嵌；App 端已调起系统应用，这里留重试入口 -->
+    <!-- #ifdef H5 -->
+    <view v-else-if="previewType === 'pdf' && pdfUrl" class="pdf-wrap">
+      <iframe :src="pdfUrl" class="pdf-frame" />
+    </view>
+    <!-- #endif -->
+    <view v-else-if="previewType === 'pdf'" class="preview-empty">
+      <text class="pdf-badge">PDF</text>
+      <text v-if="attachment" class="preview-empty-name">{{ attachment.originalName }}</text>
+      <text class="preview-empty-title">{{ error || (IS_H5 ? '正在加载内嵌预览…' : systemOpened ? '已调用系统应用打开，返回后可继续浏览' : '正在调用系统应用打开…') }}</text>
+      <view v-if="!IS_H5" class="action-primary" @click="openSystemPreview"><text>打开预览</text></view>
     </view>
 
     <view v-else class="preview-empty">
@@ -166,6 +227,33 @@ function onLinkTap(event) {
   margin-top: 24rpx;
   font-size: 20rpx;
   color: #9ca6a1;
+}
+
+.pdf-wrap {
+  background: #ffffff;
+  border: 1px solid #e9eeea;
+  border-radius: 24rpx;
+  overflow: hidden;
+}
+
+.pdf-frame {
+  width: 100%;
+  height: 76vh;
+  border: none;
+  display: block;
+}
+
+.pdf-badge {
+  width: 120rpx;
+  height: 64rpx;
+  border-radius: 14rpx;
+  background: #c7453a;
+  color: #ffffff;
+  font-size: 24rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .preview-empty {

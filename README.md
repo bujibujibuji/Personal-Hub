@@ -31,9 +31,11 @@ npm install
 npm run dev:h5
 ```
 
-打开终端里提示的本地地址，进入“笔记”或“日记”即可新增、查看、编辑和删除。正文支持 Markdown 编辑、预览和图片上传，原始 Markdown 文本保存在本机 MySQL 的 `personal_hub` 数据库中；首次启动时会自动创建数据库和 `notes`、`diaries` 表。H5 开发服务器会把 `/api` 请求转发给端口 8080 的后端。
+打开终端里提示的本地地址，进入“笔记”或“日记”即可新增、查看、编辑和删除。笔记正文支持两种编写方式：Markdown 源码编辑（支持代码块、附件、外链）和富文本备忘录（类似 Word / 手机备忘录的所见即所得编辑），也可在 Markdown 笔记里插入图片并预览，原始文本保存在本机 MySQL 的 `personal_hub` 数据库中（`notes.content_type` 区分 `markdown` / `richtext`）。首页右上角的“日常”是类似朋友圈的私人动态流（仅登录本人可见），支持文字、图片、视频和“实况”（照片 + 6 秒内小视频，点封面播放），视频流式播放需要 `PERSONAL_HUB_MEDIA_DIR` 目录（默认 `uploads/media`，Docker 部署已在同一数据卷内）；首次启动时会自动创建数据库和 `notes`、`diaries`、`moments` 表。H5 开发服务器会把 `/api` 请求转发给端口 8080 的后端。
 
 “日记”按天记录：每篇日记可以选择日期（支持补记）、天气和心情，标题可留空；正文同样支持 Markdown 编辑、预览和图片上传（复用笔记的图片上传通道，保存在 `uploads/` 中）。
+
+笔记支持「笔记本」分层管理：笔记 Tab 最外层是笔记本列表，还没归入笔记本的笔记会直接以卡片形式平铺在列表下方，不用专门整理——列表页可以直接新建笔记，也可以把散落的笔记移动进笔记本；删除笔记本时里面的笔记会散落回列表，不会丢失。笔记与笔记本都支持导出为 Markdown（.md）、网页（.html）或纯文本（.txt）文件——单篇导出、整本导出、全部合并导出均可，富文本备忘录会做轻量格式转换，导出文件里的站内图片链接会自动补全为绝对地址。对应 API：`/api/note-books`（列表 / 新建 / 重命名 / 删除 / `/{id}/export`）与 `/api/notes`（CRUD / `/{id}/book` 移动 / `/{id}/export`、`/export` 导出）。
 
 打包 Android App 的完整步骤见 `docs/mobile-app.md`（HBuilderX 云打包，无需安卓开发环境）。
 
@@ -46,9 +48,11 @@ npm run dev:h5
 
 上传的 JPG、PNG、GIF、WebP 图片保存在项目根目录的 `uploads/` 中，单张最大 10MB。普通附件保存在 `uploads/files/` 中，单个最大 50MB；MySQL 的 `attachments` 表保存附件原始名称和存储信息。点击附件链接会在应用内预览：`.md` / `.txt` 直接渲染，`.doc` / `.docx` 由后端转换为简化排版后预览（限 20MB，图片与复杂格式建议下载查看），其他格式引导下载打开。部署和备份时需要同时保留 MySQL 数据库与整个 `uploads/` 目录。可以通过 `PERSONAL_HUB_UPLOAD_DIR` 和 `PERSONAL_HUB_FILE_DIR` 环境变量修改保存位置。
 
+首页的「文件」是独立的文件库模式：上传 PDF、PPT、Word 等文档集中管理，支持按类型筛选（PDF / PPT / Word / 文本）、在线预览、下载打开和删除，上传成功后自动进入预览。预览能力：`.md` / `.txt` 直接渲染；`.doc` / `.docx` 转换为简化排版；`.ppt` / `.pptx` 按页提取标题、正文与表格（限 20MB，动画与配色不保留）；`.pdf` 在网页版内嵌浏览器自带查看器，App 端自动调用系统应用（WPS / 系统 PDF 查看器）打开完整版式。App 端选择任意文档借助 plus.android 调起系统文件选择器（仅 Android；iOS 请使用网页版上传）。对应 API：`/api/files`（上传 / 列表 / 删除）、`/{id}/preview` 与 `/{id}/download`。
+
 数据库连接默认使用 `127.0.0.1:3306` 和专用的 `personal_hub` 用户。可以通过 `PERSONAL_HUB_DB_URL`、`PERSONAL_HUB_DB_USERNAME`、`PERSONAL_HUB_DB_PASSWORD` 环境变量覆盖，密码不写入项目文件。
 
-首次启动时，后端会使用 `PERSONAL_HUB_ADMIN_USERNAME` 和 `PERSONAL_HUB_ADMIN_PASSWORD` 创建管理员。登录密码至少 8 位，并以 BCrypt 哈希保存在 MySQL 中；环境变量中的明文密码不会写入数据库。管理员创建后不会在后续启动时被覆盖。
+首次启动时，后端会使用 `PERSONAL_HUB_ADMIN_USERNAME` 和 `PERSONAL_HUB_ADMIN_PASSWORD` 创建管理员。登录密码至少 8 位，并以 BCrypt 哈希保存在 MySQL 中；环境变量中的明文密码不会写入数据库。环境变量是账号的唯一来源：修改 `.env` 后执行 `docker compose up -d backend`（重建容器），用户名和密码就会同步更新，无需连数据库改密码；`.env` 里的密码为空或不足 8 位时保留原密码不变。
 
 如果从 IDEA 启动后端，请在运行配置的环境变量中加入上述变量，然后重新启动后端。MySQL 数据需要使用 `mysqldump` 等方式定期备份。
 
@@ -66,6 +70,6 @@ App 端渲染笔记内图片时不携带登录会话，因此 `GET /api/images/*
 
 ## 后续计划
 
-1. 完善独立文件库和附件管理
+1. 文件库增强：Excel 表格预览、文件夹分组与搜索
 2. 增加修改密码和登录安全设置
 3. 逐步加入穿搭和全局搜索
