@@ -1,6 +1,7 @@
 FROM maven:3.9-eclipse-temurin-17-alpine AS build
 WORKDIR /workspace
-ENV MAVEN_OPTS="-Xmx384m -XX:MaxMetaspaceSize=192m"
+# 原先 384m 堆在代码量翻倍后（计划/日常/文件模块）容易把容器内 javac 逼到 OOM，放宽到 1g。
+ENV MAVEN_OPTS="-Xmx1g -XX:MaxMetaspaceSize=320m"
 COPY backend/pom.xml ./pom.xml
 RUN mvn -q -DskipTests dependency:go-offline
 COPY backend/src ./src
