@@ -19,6 +19,13 @@ function fail(message) {
   uni.showToast({ title: message, icon: 'none' })
 }
 
+function pickerFail(result) {
+  // 用户主动取消时静默；权限缺失（安卓 13+ 需要 READ_MEDIA_* 权限）或系统选择器异常时给出提示。
+  const message = String((result && result.errMsg) || '')
+  if (/cancel/i.test(message)) return
+  fail(`选择失败：${message || '未知原因，请在系统设置里允许本应用访问照片和视频'}`)
+}
+
 // ---------- 添加媒体 ----------
 function addImages() {
   const remaining = MAX_ITEMS - items.value.length
@@ -36,7 +43,7 @@ function addImages() {
         uploadItem(item)
       })
     },
-    fail: () => { /* 用户取消选择 */ },
+    fail: pickerFail,
   })
 }
 
@@ -60,7 +67,7 @@ function addVideo() {
       items.value.push(item)
       uploadItem(item)
     },
-    fail: () => { /* 用户取消选择 */ },
+    fail: pickerFail,
   })
 }
 
@@ -99,16 +106,32 @@ function addLive() {
           items.value.push(item)
           uploadItem(item)
         },
-        fail: () => { /* 取消选择视频时放弃本次实况 */ },
+        fail: pickerFail,
       })
     },
-    fail: () => { /* 用户取消选择 */ },
+    fail: pickerFail,
   })
+}
+
+// App 端把照片压到 80% 质量再传：现代手机原图动辄超过 10MB 限制，压缩后基本都能过。
+async function compressImageIfNeeded(path) {
+  // #ifdef APP-PLUS
+  try {
+    const compressed = await new Promise((resolve, reject) =>
+      uni.compressImage({ src: path, quality: 80, success: resolve, fail: reject })
+    )
+    if (compressed && compressed.tempFilePath) return compressed.tempFilePath
+  } catch { /* 压缩失败时使用原图 */ }
+  // #endif
+  return path
 }
 
 async function uploadItem(item) {
   error.value = ''
   try {
+    if (item.type === 'image' || item.type === 'live') {
+      item.localPath = await compressImageIfNeeded(item.localPath)
+    }
     item.url = (await uploadImage(item.localPath)).url
     if (item.type !== 'image') {
       item.videoUrl = (await uploadMomentMedia(item.localVideoPath || item.localPath)).url
